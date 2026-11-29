@@ -10,10 +10,10 @@ final class EmailMessageAttachmentMigration extends BasePantonoMigration
     {
         $this->tablePrefix('email_message_attachment')
             ->addLinkedColumn('email_message_id', $this->addTablePrefix('email_message'), 'id', [], ['delete' => 'CASCADE'])
+            ->addLinkedColumn('stored_file_id', $this->addTablePrefix('stored_file'), 'id')
             ->addColumn('filename', 'string')
             ->addColumn('mime_type', 'string')
             ->addColumn('size', 'integer')
-            ->addColumn('data', 'blob', ['limit' => 16777216])
             ->addColumn('date_added', 'datetime')
             ->create();
     }

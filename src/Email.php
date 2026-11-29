@@ -35,9 +35,8 @@ class Email
     public const STATUS_COMPLAINED = 6;
     public const STATUS_ERROR = 7;
     private QueueManager $queueManager;
-    private Config $config;
 
-    public function __construct(
+    public function __construct( // @phpstan-ignore constructor.unusedParameter (Retained for backwards compatibility with named arguments.)
         Mailer          $mailer,
         EmailRepository $repository,
         Hydrator        $hydrator,
@@ -55,7 +54,6 @@ class Email
         $this->dispatcher = $dispatcher;
         $this->templates = $templates;
         $this->queueManager = $queueManager;
-        $this->config = $config;
     }
 
     public function getEmailSendById(int $id): ?EmailSend
@@ -304,11 +302,5 @@ class Email
             ];
         }
         return $config;
-    }
-
-
-    private function addGlobalVariables(&$variables): void
-    {
-        $variables['config'] = $this->config->getApplicationConfig()->toArray();
     }
 }

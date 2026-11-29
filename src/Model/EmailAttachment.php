@@ -6,7 +6,7 @@ use Pantono\Email\Exception\AttachmentTooLargeException;
 
 final class EmailAttachment
 {
-    public function __construct(private string $filename, private string $mimeType, private string $data)
+    public function __construct(private string $filename, private string $mimeType, private string $data, private ?int $storedFileId = null)
     {
     }
 
@@ -28,6 +28,11 @@ final class EmailAttachment
     public function getSize(): int
     {
         return strlen($this->data);
+    }
+
+    public function getStoredFileId(): ?int
+    {
+        return $this->storedFileId;
     }
 
     /** @param EmailAttachment[] $attachments */
