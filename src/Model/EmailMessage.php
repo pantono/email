@@ -7,6 +7,11 @@ use Symfony\Component\Mime\Address;
 use Pantono\Contracts\Application\Interfaces\SavableInterface;
 use Pantono\Database\Traits\SavableModel;
 use Pantono\Contracts\Attributes\DatabaseTable;
+use Pantono\Contracts\Attributes\FieldName;
+use Pantono\Contracts\Attributes\Lazy;
+use Pantono\Contracts\Attributes\Locator;
+use Pantono\Contracts\Attributes\NoSave;
+use Pantono\Email\Repository\EmailRepository;
 
 #[DatabaseTable('email_message')]
 class EmailMessage implements SavableInterface
@@ -20,6 +25,9 @@ class EmailMessage implements SavableInterface
     private string $subject;
     private string $textMessage;
     private string $htmlMessage;
+    /** @var EmailAttachment[] */
+    #[Locator(className: EmailRepository::class, methodName: 'getAttachmentsForMessage'), FieldName('$this'), Lazy, NoSave]
+    private array $attachments = [];
 
     public function getId(): ?int
     {
@@ -43,10 +51,26 @@ class EmailMessage implements SavableInterface
 
     public function createSymfonyMessage(): Email
     {
-        return (new Email())->from(new Address($this->getFromAddress(), $this->getFromName()))
+        $email = (new Email())->from(new Address($this->getFromAddress(), $this->getFromName()))
             ->subject($this->getSubject())
             ->html($this->getHtmlMessage())
             ->text($this->getTextMessage());
+        foreach ($this->getAttachments() as $attachment) {
+            $email->attach($attachment->getData(), $attachment->getFilename(), $attachment->getMimeType());
+        }
+        return $email;
+    }
+
+    /** @return EmailAttachment[] */
+    public function getAttachments(): array
+    {
+        return $this->attachments;
+    }
+
+    /** @param EmailAttachment[] $attachments */
+    public function setAttachments(array $attachments): void
+    {
+        $this->attachments = $attachments;
     }
 
     public function getFromAddress(): string

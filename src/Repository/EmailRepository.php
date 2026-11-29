@@ -5,6 +5,8 @@ namespace Pantono\Email\Repository;
 use Pantono\Database\Repository\DefaultRepository;
 use Pantono\Email\Model\EmailSend;
 use Pantono\Email\Model\EmailMessage;
+use Pantono\Email\Model\EmailAttachment;
+use Doctrine\DBAL\ParameterType;
 
 class EmailRepository extends DefaultRepository
 {
@@ -28,10 +30,43 @@ class EmailRepository extends DefaultRepository
 
     public function saveMessage(EmailMessage $message): void
     {
-        $id = $this->insertOrUpdate('email_message', 'id', $message->getId(), $message->getAllData());
-        if ($id) {
-            $message->setId($id);
+        $attachments = $message->getAttachments();
+        EmailAttachment::validateSizes($attachments);
+        $originalId = $message->getId();
+        $this->beginTransaction();
+        try {
+            $id = $this->insertOrUpdate('email_message', 'id', $originalId, $message->getAllData());
+            if ($id) {
+                $message->setId($id);
+            }
+            $this->getDb()->delete($this->quoteTable('email_message_attachment'), ['email_message_id' => $message->getId()]);
+            foreach ($attachments as $attachment) {
+                $query = $this->getDb()->createQueryBuilder()->insert($this->quoteTable('email_message_attachment'));
+                foreach (['email_message_id' => $message->getId(), 'filename' => $attachment->getFilename(), 'mime_type' => $attachment->getMimeType(), 'size' => $attachment->getSize(), 'data' => $attachment->getData(), 'date_added' => (new \DateTimeImmutable())->format('Y-m-d H:i:s')] as $column => $value) {
+                    $query->setValue($this->quoteTable($column), ':' . $column)
+                        ->setParameter($column, $value, $column === 'data' ? ParameterType::BINARY : ParameterType::STRING);
+                }
+                $query->executeStatement();
+            }
+            $this->endTransaction();
+        } catch (\Throwable $e) {
+            $this->rollback();
+            $message->setId($originalId);
+            throw $e;
         }
+    }
+
+    /** @return EmailAttachment[] */
+    public function getAttachmentsForMessage(EmailMessage $message): array
+    {
+        if ($message->getId() === null) {
+            return [];
+        }
+        $rows = $this->selectRowsByValues('email_message_attachment', ['email_message_id' => $message->getId()], 'id');
+        return array_map(static function (array $row): EmailAttachment {
+            $data = is_resource($row['data']) ? stream_get_contents($row['data']) : $row['data'];
+            return new EmailAttachment($row['filename'], $row['mime_type'], $data);
+        }, $rows);
     }
 
     public function getSendsForEmail(EmailMessage $message): array

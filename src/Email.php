@@ -102,20 +102,27 @@ class Email
         return $this->createMessage()->subject($template->getSubject() ?? '')->setVariables($variables)->setRenderedHtml($html)->setRenderedText($text)->setTemplate($template);
     }
 
-    public function sendTemplate(EmailTemplate $template, array $variables, string $toAddress, string $toName = ''): MessageGenerator
+    public function sendTemplate(EmailTemplate $template, array $variables, string $toAddress, string $toName = '', array $attachments = []): MessageGenerator
     {
         $message = $this->createMessageFromTemplate($template, $variables);
+
+        foreach ($attachments as $attachment) {
+            $message->addAttachment($attachment);
+        }
 
         $message->to($toAddress, $toName);
         $this->sendEmail($message);
         return $message;
     }
 
-    public function sendEmailForType(string $type, array $variables, string $toAddress, string $toName = ''): MessageGenerator
+    public function sendEmailForType(string $type, array $variables, string $toAddress, string $toName = '', array $attachments = []): MessageGenerator
     {
         $message = $this->createMessageForType($type, $variables);
         if ($message === null) {
             throw new \RuntimeException('No email template found for type: ' . $type);
+        }
+        foreach ($attachments as $attachment) {
+            $message->addAttachment($attachment);
         }
         $message->to($toAddress, $toName);
         $this->sendEmail($message);
@@ -239,21 +246,33 @@ class Email
 
     public function generatePlainText(string $html): string
     {
-        $html = preg_replace('/(<[^>]+) style=".*?"/i', '$1', $html);
-        $html = preg_replace("/<style\\b[^>]*>(.*?)<\\/style>/s", "", $html);
-        $plainText = strip_tags($html);
-        $plainText = trim($plainText);
-
+        $html = preg_replace('/<!--[\s\S]*?-->/', '', $html);
+        $html = preg_replace('~<(head|style|script)\b[^>]*>[\s\S]*?</\1\s*>~i', '', $html);
+        $html = preg_replace_callback('~<a\b([^>]*)>([\s\S]*?)</a\s*>~i', function (array $matches): string {
+            if (!preg_match('~\bhref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))~i', $matches[1], $href)) {
+                return $matches[2];
+            }
+            $url = $href[1] !== '' ? $href[1] : ($href[2] ?? '');
+            if ($url === '') {
+                $url = $href[3] ?? '';
+            }
+            $decodedUrl = html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $text = html_entity_decode(trim(strip_tags($matches[2])), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ($decodedUrl === '' || str_starts_with($decodedUrl, '#') || stripos($decodedUrl, 'mailto:') === 0 || $text === $decodedUrl) {
+                return $matches[2];
+            }
+            return $text === '' ? $url : $matches[2] . ' (' . $url . ')';
+        }, $html);
+        $html = preg_replace('~<br\b[^>]*>~i', "\n", $html);
+        $html = preg_replace('~<li\b[^>]*>~i', '- ', $html);
+        $html = preg_replace('~</li\s*>~i', "\n", $html);
+        $html = preg_replace('~</(?:p|div|h[1-6]|table|tr|ul|ol)\s*>~i', "\n\n", $html);
+        $html = preg_replace('~</(?:td|th)\s*>~i', ' ', $html);
+        $plainText = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $plainText = str_replace(["\xc2\xa0", "\r\n", "\r"], [' ', "\n", "\n"], $plainText);
         $lines = explode("\n", $plainText);
-        $lines = array_filter($lines, function (string $line): bool {
-            return trim($line) ? true : false;
-        });
-        array_walk($lines, function (&$line) {
-            $line = trim($line);
-        });
-        $plainText = implode("\n", $lines);
-
-        return trim($plainText);
+        $lines = array_map(fn(string $line): string => trim(preg_replace('/[ \t]+/', ' ', $line)), $lines);
+        return trim(preg_replace('/\n{3,}/', "\n\n", implode("\n", $lines)));
     }
 
     private function replaceTracking(string $content, string $code): string

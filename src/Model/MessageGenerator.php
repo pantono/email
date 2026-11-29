@@ -19,6 +19,8 @@ class MessageGenerator
     private array $toAddresses = [];
     private ?string $subject = null;
     private array $context = [];
+    /** @var EmailAttachment[] */
+    private array $attachments = [];
 
     private ?string $renderedText = null;
     private ?string $renderedHtml = null;
@@ -38,6 +40,24 @@ class MessageGenerator
     {
         $this->toAddresses[] = new Address($address, $name);
         return $this;
+    }
+
+    public function attach(string $filename, string $data, string $mimeType = 'application/octet-stream'): self
+    {
+        return $this->addAttachment(new EmailAttachment($filename, $mimeType, $data));
+    }
+
+    public function addAttachment(EmailAttachment $attachment): self
+    {
+        EmailAttachment::validateSizes([...$this->attachments, $attachment]);
+        $this->attachments[] = $attachment;
+        return $this;
+    }
+
+    /** @return EmailAttachment[] */
+    public function getAttachments(): array
+    {
+        return $this->attachments;
     }
 
     public function from(string $address, string $name = ''): self
@@ -106,6 +126,7 @@ class MessageGenerator
         $message->setDateAdded(new \DateTime);
         $message->setFromAddress($this->getFrom()->getAddress());
         $message->setFromName($this->getFrom()->getName());
+        $message->setAttachments($this->getAttachments());
         $this->message = $message;
         return $message;
     }
