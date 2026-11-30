@@ -11,7 +11,7 @@ use Pantono\Contracts\Attributes\FieldName;
 use Pantono\Contracts\Attributes\Lazy;
 use Pantono\Contracts\Attributes\Locator;
 use Pantono\Contracts\Attributes\NoSave;
-use Pantono\Email\Repository\EmailRepository;
+use Pantono\Email\Email as EmailService;
 
 #[DatabaseTable('email_message')]
 class EmailMessage implements SavableInterface
@@ -26,7 +26,7 @@ class EmailMessage implements SavableInterface
     private string $textMessage;
     private string $htmlMessage;
     /** @var EmailAttachment[] */
-    #[Locator(className: EmailRepository::class, methodName: 'getAttachmentsForMessage'), FieldName('$this'), Lazy, NoSave]
+    #[Locator(className: EmailService::class, methodName: 'getAttachmentsForMessage'), FieldName('$this'), Lazy, NoSave]
     private array $attachments = [];
 
     public function getId(): ?int

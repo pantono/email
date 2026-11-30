@@ -74,14 +74,17 @@ class EmailAttachmentTest extends TestCase
         $storage->method('getFileData')->willReturnCallback(function (StoredFile $file) use (&$files) {
             return $files[$file->getId()][1];
         });
-        $repository = new EmailRepository($db, $storage);
+        $repository = new EmailRepository($db);
+        $service = (new \ReflectionClass(Email::class))->newInstanceWithoutConstructor();
+        (new \ReflectionProperty(Email::class, 'repository'))->setValue($service, $repository);
+        (new \ReflectionProperty(Email::class, 'fileStorage'))->setValue($service, $storage);
         $generator = new MessageGenerator($this->createMock(Email::class));
         $generator->from('from@example.com')->subject('Subject')->setRenderedHtml('html')->setRenderedText('text');
         $generator->attach('binary.pdf', "\x00\xff\x80", 'application/pdf');
         $message = $generator->generateMessageModel();
-        $repository->saveMessage($message);
+        $service->saveMessage($message);
         $locator = $this->createMock(LocatorInterface::class);
-        $locator->expects(self::once())->method('getClassAutoWire')->with(EmailRepository::class)->willReturn($repository);
+        $locator->expects(self::once())->method('getClassAutoWire')->with(Email::class)->willReturn($service);
         StaticLocator::setLocator($locator);
         if (!class_exists('Pantono\\Proxy\\EmailMessageProxyClass', false)) {
             eval(substr((new ProxyGenerator())->generateProxyClass(EmailMessage::class), 5));
@@ -91,15 +94,15 @@ class EmailAttachmentTest extends TestCase
         self::assertSame("\x00\xff\x80", $loaded->getAttachments()[0]->getData());
         self::assertSame('binary.pdf', $loaded->getAttachments()[0]->getFilename());
         self::assertSame('application/pdf', $loaded->getAttachments()[0]->getMimeType());
-        $repository->saveMessage($message);
+        $service->saveMessage($message);
         self::assertSame(1, (int)$connection->fetchOne('SELECT COUNT(*) FROM stored_file'));
         $message->setAttachments([new EmailAttachment('valid', 'text/plain', 'data'), new EmailAttachment('invalid', 'text/plain', 'data')]);
         $connection->executeStatement("CREATE TRIGGER reject_attachment BEFORE INSERT ON email_message_attachment WHEN NEW.filename = 'invalid' BEGIN SELECT RAISE(ABORT, 'rejected'); END");
         try {
-            $repository->saveMessage($message);
+            $service->saveMessage($message);
             self::fail('Expected database failure');
         } catch (\Doctrine\DBAL\Exception $e) {
-            self::assertSame('binary.pdf', $repository->getAttachmentsForMessage($message)[0]->getFilename());
+            self::assertSame('binary.pdf', $service->getAttachmentsForMessage($message)[0]->getFilename());
             self::assertSame(1, (int)$connection->fetchOne('SELECT COUNT(*) FROM stored_file'));
         }
     }

@@ -18,6 +18,8 @@ use Pantono\Email\Model\EmailStatus;
 use Pantono\Email\Model\EmailTemplate;
 use Pantono\Queue\QueueManager;
 use Pantono\Config\Config;
+use Pantono\Storage\FileStorage;
+use Pantono\Email\Model\EmailAttachment;
 
 class Email
 {
@@ -44,7 +46,8 @@ class Email
         EventDispatcher $dispatcher,
         EmailTemplates  $templates,
         QueueManager    $queueManager,
-        Config          $config
+        Config          $config,
+        private FileStorage $fileStorage
     )
     {
         $this->mailer = $mailer;
@@ -64,6 +67,57 @@ class Email
     public function getEmailMessageById(int $id): ?EmailMessage
     {
         return $this->hydrator->hydrate(EmailMessage::class, $this->repository->getEmailMessageById($id));
+    }
+
+    /** @return EmailAttachment[] */
+    public function getAttachmentsForMessage(EmailMessage $message): array
+    {
+        return array_map(function (array $row): EmailAttachment {
+            $file = $this->fileStorage->getFileById((int)$row['stored_file_id']);
+            if ($file === null) {
+                throw new \RuntimeException('Stored attachment file does not exist: ' . $row['stored_file_id']);
+            }
+            return new EmailAttachment($row['filename'], $row['mime_type'], $this->fileStorage->getFileData($file), (int)$row['stored_file_id']);
+        }, $this->repository->getAttachmentsForMessage($message));
+    }
+
+    public function saveMessage(EmailMessage $message): void
+    {
+        $attachments = $message->getAttachments();
+        EmailAttachment::validateSizes($attachments);
+        $originalId = $message->getId();
+        $uploadedFiles = [];
+        $savedAttachments = [];
+        $this->repository->beginTransaction();
+        try {
+            foreach ($attachments as $attachment) {
+                $fileId = $attachment->getStoredFileId();
+                if ($fileId === null) {
+                    $file = $this->fileStorage->uploadFile('email-attachment.bin', $attachment->getData());
+                    $uploadedFiles[] = $file;
+                    $fileId = $file->getId();
+                    if ($fileId === null) {
+                        throw new \RuntimeException('Uploaded attachment has no stored file ID');
+                    }
+                }
+                $savedAttachments[] = new EmailAttachment($attachment->getFilename(), $attachment->getMimeType(), $attachment->getData(), $fileId);
+            }
+            $message->setAttachments($savedAttachments);
+            $this->repository->saveMessage($message);
+            $this->repository->endTransaction();
+        } catch (\Throwable $e) {
+            $this->repository->rollback();
+            $message->setId($originalId);
+            $message->setAttachments($attachments);
+            foreach ($uploadedFiles as $file) {
+                try {
+                    $this->fileStorage->getFilesystemForService($file->getStorageService())?->delete($file->getFilename());
+                } catch (\Throwable) {
+                    // Preserve the original failure if cleanup fails.
+                }
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -157,7 +211,7 @@ class Email
         $this->validateMessageGenerator($email);
         $this->renderEmail($email);
         $message = $email->generateMessageModel();
-        $this->repository->saveMessage($message);
+        $this->saveMessage($message);
         $pendingStatus = $this->getStatusById(self::STATUS_PENDING);
         if (!$pendingStatus) {
             throw new \RuntimeException('Pending status does not exist');
