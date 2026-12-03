@@ -9,8 +9,8 @@ final class EmailMessageAttachmentMigration extends BasePantonoMigration
     public function change(): void
     {
         $this->tablePrefix('email_message_attachment')
-            ->addLinkedColumn('email_message_id', $this->addTablePrefix('email_message'), 'id', [], ['delete' => 'CASCADE'])
-            ->addLinkedColumn('stored_file_id', $this->addTablePrefix('stored_file'), 'id')
+            ->addLinkedColumn('email_message_id', $this->addTablePrefix('email_message'), 'id', ['null' => false, 'signed' => false], ['delete' => 'CASCADE'])
+            ->addLinkedColumn('stored_file_id', $this->addTablePrefix('stored_file'), 'id', ['null' => false, 'signed' => false])
             ->addColumn('filename', 'string')
             ->addColumn('mime_type', 'string')
             ->addColumn('size', 'integer')
